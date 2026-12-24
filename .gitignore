@@ -1,0 +1,21 @@
+# Hasil kompilasi & cache Cargo (wajib)
+/target
+
+# File rahasia / kredensial lokal
+.env
+.env.*
+*.local
+
+# Artefak debug / coverage (opsional)
+*.rs.bk
+*.profraw
+coverage/
+
+# File sistem & editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json

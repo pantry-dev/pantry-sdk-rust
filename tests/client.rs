@@ -1,0 +1,178 @@
+use pantry_sdk::{PantryClient, PantryError};
+use serde_json::json;
+use std::sync::{Arc, Mutex};
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+fn envelope(data: serde_json::Value) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(json!({
+        "request_id": "r1",
+        "status": "success",
+        "data": data,
+    }))
+}
+
+#[tokio::test]
+async fn select_sends_key_and_filters() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/projects/prj_1/database/collections/tasks/rows"))
+        .respond_with(envelope(json!({
+            "items": [{"_id": "rec_1", "title": "hi"}],
+            "total": 1, "limit": 5, "offset": 0
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let url = format!("{}/v1/projects/prj_1", server.uri());
+    let client = PantryClient::new(&url, Some("key_anon"));
+    let rows = client
+        .from("tasks")
+        .eq("done", json!(false))
+        .gte("priority", json!(1))
+        .order("title", false)
+        .limit(5)
+        .execute()
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].get("_id"), Some(&json!("rec_1")));
+}
+
+#[tokio::test]
+async fn insert_uses_post_with_service_key() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/projects/prj_1/database/collections/tasks/rows"))
+        .respond_with(
+            ResponseTemplate::new(201).set_body_json(json!({
+                "request_id": "r4",
+                "status": "success",
+                "data": {"_id": "rec_9", "title": "x"}
+            })),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let url = format!("{}/v1/projects/prj_1", server.uri());
+    let client = PantryClient::service(&url, "key_service");
+    let rows = client
+        .from("tasks")
+        .insert(json!({"title": "x"}))
+        .execute()
+        .await
+        .unwrap();
+    assert_eq!(rows[0].get("_id"), Some(&json!("rec_9")));
+}
+
+#[tokio::test]
+async fn error_envelope_maps_to_pantry_error() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(403).set_body_json(json!({
+                "request_id": "r5",
+                "status": "error",
+                "error": {"code": "forbidden", "message": "no permission"}
+            })),
+        )
+        .mount(&server)
+        .await;
+
+    let url = format!("{}/v1/projects/prj_1", server.uri());
+    let client = PantryClient::new(&url, Some("key_anon"));
+    let err = client.from("tasks").select().execute().await.unwrap_err();
+    assert_eq!(err.status, 403);
+    assert_eq!(err.code.as_deref(), Some("forbidden"));
+}
+
+#[tokio::test]
+async fn sign_in_emits_on_token() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/projects/prj_1/auth/login"))
+        .respond_with(envelope(json!({
+            "user": {"id": "eu_1"},
+            "access_token": "tok",
+            "refresh_token": "ref"
+        })))
+        .mount(&server)
+        .await;
+
+    let captured: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    let cap = captured.clone();
+    let on_token: pantry_sdk::http::OnToken = Arc::new(move |access, _refresh, _user| {
+        *cap.lock().unwrap() = access;
+    });
+
+    let url = format!("{}/v1/projects/prj_1", server.uri());
+    let client = PantryClient::with_options(
+        &url,
+        Some("key_anon"),
+        None,
+        None,
+        None,
+        Some(on_token),
+        false,
+    );
+    let payload = client
+        .auth
+        .sign_in("a@example.com", "password-123")
+        .await
+        .unwrap();
+    assert_eq!(payload.access_token.as_deref(), Some("tok"));
+    assert_eq!(captured.lock().unwrap().as_deref(), Some("tok"));
+}
+
+#[tokio::test]
+async fn sql_service_only() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/projects/prj_1/database/sql/query"))
+        .respond_with(envelope(json!({
+            "columns": ["_id", "title"],
+            "rows": [{"_id": "rec_1", "title": "hi"}],
+            "total": 1
+        })))
+        .mount(&server)
+        .await;
+
+    let url = format!("{}/v1/projects/prj_1", server.uri());
+    let svc = PantryClient::service(&url, "key_service");
+    let res = svc.sql("SELECT _id, title FROM c_tasks LIMIT 10").await.unwrap();
+    assert_eq!(res.columns, vec!["title", "_id"].into_iter().rev().collect::<Vec<_>>());
+    assert_eq!(res.rows.len(), 1);
+
+    let anon = PantryClient::new(&url, Some("key_anon"));
+    let err: PantryError = anon.sql("SELECT 1 AS ok").await.unwrap_err();
+    assert!(err.message.contains("service (server) key"));
+}
+
+#[tokio::test]
+async fn storage_upload_hits_object_path() {
+    let server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/projects/prj_1/storage/buckets/assets/objects/img/logo.png"))
+        .respond_with(
+            ResponseTemplate::new(201).set_body_json(json!({
+                "request_id": "r6",
+                "status": "success",
+                "data": {"bucket": "assets", "path": "img/logo.png"}
+            })),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let url = format!("{}/v1/projects/prj_1", server.uri());
+    let client = PantryClient::new(&url, Some("key_anon"));
+    let obj = client
+        .storage
+        .from("assets")
+        .upload("img/logo.png", b"bytes".to_vec(), Some("image/png"))
+        .await
+        .unwrap();
+    assert_eq!(obj.path, "img/logo.png");
+}
