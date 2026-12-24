@@ -54,8 +54,10 @@ impl RealtimeChannel {
             table.unwrap_or(&self.name),
             event.unwrap_or("*")
         );
-        let mut map = self.handlers.lock().unwrap();
-        map.entry(key).or_default().push(Arc::new(cb));
+        {
+            let mut map = self.handlers.lock().unwrap();
+            map.entry(key).or_default().push(Arc::new(cb));
+        }
         self
     }
 
@@ -110,14 +112,14 @@ impl RealtimeChannel {
         );
 
         let client = reqwest::Client::new();
-        let mut req = client.get(&url);
-        // Headers are set by the caller through the HttpClient in the JS SDK
-        // via cookies; here the key/token ride along when available through
-        // the transport-level headers would need a shared builder — for v1
-        // we rely on the same-origin cookie in browsers and expect native
-        // clients to pass credentials via the project URL host config.
-        let _ = &mut req;
-        let resp = req
+        let mut headers = self.http.base_headers();
+        headers.insert(
+            reqwest::header::ACCEPT,
+            reqwest::header::HeaderValue::from_static("text/event-stream"),
+        );
+        let resp = client
+            .get(&url)
+            .headers(headers)
             .send()
             .await
             .map_err(|e| PantryError::new(e.to_string(), 0))?;

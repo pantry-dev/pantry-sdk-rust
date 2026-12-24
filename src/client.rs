@@ -67,17 +67,14 @@ impl PantryClient {
                 0,
             ));
         }
-        let mut result: SqlResult = self
+        let result: SqlResult = self
             .http
             .post_json(
                 &self.http.project_url("database", "/sql/query"),
                 &json!({"sql": query}),
             )
             .await?;
-        if result.columns.is_empty() && result.rows.is_empty() {
-            // server may omit both on empty results; keep defaults
-        }
-        Ok(std::mem::take(&mut result))
+        Ok(result)
     }
 
     pub fn channel(&self, name: &str) -> RealtimeChannel {

@@ -196,13 +196,7 @@ impl HttpClient {
         }
     }
 
-    pub async fn request<T: DeserializeOwned>(
-        &self,
-        method: &str,
-        url: &str,
-        body: Option<Vec<u8>>,
-        content_type_json: bool,
-    ) -> Result<T, PantryError> {
+    pub(crate) fn base_headers(&self) -> HeaderMap {
         let mut headers = HeaderMap::new();
         if let Some(k) = &self.api_key {
             if let Ok(v) = reqwest::header::HeaderValue::from_str(k) {
@@ -214,28 +208,28 @@ impl HttpClient {
                 headers.insert(reqwest::header::AUTHORIZATION, v);
             }
         }
-        if content_type_json {
-            headers.insert(
-                reqwest::header::CONTENT_TYPE,
-                reqwest::header::HeaderValue::from_static("application/json"),
-            );
+        headers
+    }
+
+    pub async fn request<T: DeserializeOwned>(
+        &self,
+        method: &str,
+        url: &str,
+        body: Option<Vec<u8>>,
+        content_type: Option<&str>,
+    ) -> Result<T, PantryError> {
+        let mut headers = self.base_headers();
+        if let Some(ct) = content_type {
+            if let Ok(v) = reqwest::header::HeaderValue::from_str(ct) {
+                headers.insert(reqwest::header::CONTENT_TYPE, v);
+            }
         }
         let (status, payload) = self.transport.execute(method, url, headers, body).await?;
         decode_envelope(status, &payload)
     }
 
     pub async fn blob(&self, method: &str, url: &str) -> Result<Vec<u8>, PantryError> {
-        let mut headers = HeaderMap::new();
-        if let Some(k) = &self.api_key {
-            if let Ok(v) = reqwest::header::HeaderValue::from_str(k) {
-                headers.insert("X-Pantry-Key", v);
-            }
-        }
-        if let Some(tok) = self.token() {
-            if let Ok(v) = reqwest::header::HeaderValue::from_str(&format!("Bearer {tok}")) {
-                headers.insert(reqwest::header::AUTHORIZATION, v);
-            }
-        }
+        let headers = self.base_headers();
         let (status, payload) = self.transport.execute(method, url, headers, None).await?;
         if !(200..300).contains(&status) {
             return Err(PantryError::new(format!("request failed ({status})"), status));
@@ -244,7 +238,7 @@ impl HttpClient {
     }
 
     pub async fn get<T: DeserializeOwned>(&self, url: &str) -> Result<T, PantryError> {
-        self.request("GET", url, None, false).await
+        self.request("GET", url, None, None).await
     }
 
     pub async fn post_json<T: DeserializeOwned>(
@@ -253,7 +247,7 @@ impl HttpClient {
         body: &serde_json::Value,
     ) -> Result<T, PantryError> {
         let bytes = serde_json::to_vec(body).map_err(|e| PantryError::new(e.to_string(), 0))?;
-        self.request("POST", url, Some(bytes), true).await
+        self.request("POST", url, Some(bytes), Some("application/json")).await
     }
 
     pub async fn patch_json<T: DeserializeOwned>(
@@ -262,7 +256,7 @@ impl HttpClient {
         body: &serde_json::Value,
     ) -> Result<T, PantryError> {
         let bytes = serde_json::to_vec(body).map_err(|e| PantryError::new(e.to_string(), 0))?;
-        self.request("PATCH", url, Some(bytes), true).await
+        self.request("PATCH", url, Some(bytes), Some("application/json")).await
     }
 
     pub async fn put_bytes<T: DeserializeOwned>(
@@ -271,12 +265,11 @@ impl HttpClient {
         body: Vec<u8>,
         content_type: Option<&str>,
     ) -> Result<T, PantryError> {
-        let _ = content_type; // caller sets it via a header in newer API; kept simple
-        self.request("PUT", url, Some(body), false).await
+        self.request("PUT", url, Some(body), content_type).await
     }
 
     pub async fn delete(&self, url: &str) -> Result<(), PantryError> {
-        let _: serde_json::Value = self.request("DELETE", url, None, false).await?;
+        let _: serde_json::Value = self.request("DELETE", url, None, None).await?;
         Ok(())
     }
 }

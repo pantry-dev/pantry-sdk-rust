@@ -146,9 +146,11 @@ impl BucketClient {
         &self,
         path: &str,
         data: Vec<u8>,
-        _content_type: Option<&str>,
+        content_type: Option<&str>,
     ) -> Result<StorageObject, PantryError> {
-        self.http.put_bytes(&self.object_url(path), data, None).await
+        self.http
+            .put_bytes(&self.object_url(path), data, content_type)
+            .await
     }
 
     pub async fn download(&self, path: &str) -> Result<Vec<u8>, PantryError> {

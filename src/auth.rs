@@ -56,9 +56,8 @@ impl AuthClient {
     pub async fn sign_out(&self) -> Result<(), PantryError> {
         let _: Value = self
             .http
-            .request("POST", &self.url("/logout"), None, false)
-            .await
-            .unwrap_or(Value::Null);
+            .request("POST", &self.url("/logout"), None, None)
+            .await?;
         Ok(())
     }
 
