@@ -1,10 +1,11 @@
 [package]
 name = "pantry-sdk"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 description = "Official Rust client for Pantry projects (database, auth, storage, realtime)."
 license = "MIT"
 readme = "README.md"
+repository = "https://github.com/pantry-dev/pantry-sdk-rust"
 
 [dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
