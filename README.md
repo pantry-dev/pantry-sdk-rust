@@ -96,7 +96,11 @@ Batasan:
 - `update`/`delete` ber-filter mengambil row yang cocok lalu PATCH/DELETE satu
   per satu — API tidak punya bulk mutation.
 - Rows adalah `pantry_sdk::Row` = `HashMap<String, serde_json::Value>`.
-- `insert` dengan array hanya memakai elemen pertama.
+- `insert` dengan array membuat satu row per POST, berurutan; kegagalan di
+  tengah mengembalikan error dan row sebelumnya tetap tersimpan.
+- `count()` terminal mengembalikan total server (`total` envelope) untuk
+  filter saat ini; `execute_list()` mengembalikan envelope penuh.
+- Tidak ada `upsert`: API tidak menyediakan endpoint upsert.
 
 Policy server tetap berlaku: tanpa grant tetap 401/403, row filter di server.
 

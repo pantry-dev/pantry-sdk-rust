@@ -68,6 +68,54 @@ async fn insert_uses_post_with_service_key() {
 }
 
 #[tokio::test]
+async fn insert_array_posts_each_row() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/projects/prj_1/database/collections/tasks/rows"))
+        .respond_with(
+            ResponseTemplate::new(201).set_body_json(json!({
+                "request_id": "r4",
+                "status": "success",
+                "data": {"_id": "rec_new", "title": "x"}
+            })),
+        )
+        .expect(2)
+        .mount(&server)
+        .await;
+
+    let url = format!("{}/v1/projects/prj_1", server.uri());
+    let client = PantryClient::service(&url, "key_service");
+    let rows = client
+        .from("tasks")
+        .insert(json!([{"title": "a"}, {"title": "b"}]))
+        .execute()
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+}
+
+#[tokio::test]
+async fn count_returns_envelope_total() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/projects/prj_1/database/collections/tasks/rows"))
+        .respond_with(envelope(json!({
+            "items": [{"_id": "rec_1"}, {"_id": "rec_2"}],
+            "total": 42, "limit": 2, "offset": 0
+        })))
+        .mount(&server)
+        .await;
+
+    let url = format!("{}/v1/projects/prj_1", server.uri());
+    let client = PantryClient::new(&url, Some("key_anon"));
+    let n = client.from("tasks").limit(2).count().await.unwrap();
+    assert_eq!(n, 42);
+    let list = client.from("tasks").limit(2).execute_list().await.unwrap();
+    assert_eq!(list.total, 42);
+    assert_eq!(list.items.len(), 2);
+}
+
+#[tokio::test]
 async fn error_envelope_maps_to_pantry_error() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))

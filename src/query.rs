@@ -144,10 +144,6 @@ impl QueryBuilder {
         self
     }
 
-    pub fn count(self) -> Self {
-        self
-    }
-
     /// Supabase compatibility no-op: Pantry returns rows directly.
     pub fn select(self) -> Self {
         self
@@ -163,10 +159,6 @@ impl QueryBuilder {
         self.mode = Mode::Update;
         self.payload = Some(values);
         self
-    }
-
-    pub fn upsert(self, values: Value) -> Self {
-        self.insert(values)
     }
 
     pub fn delete(mut self) -> Self {
@@ -248,13 +240,20 @@ impl QueryBuilder {
     pub async fn execute(self) -> Result<Vec<Row>, PantryError> {
         match self.mode {
             Mode::Insert => {
-                let values = match self.payload.clone() {
-                    Some(Value::Array(mut a)) if !a.is_empty() => a.remove(0),
-                    Some(v) => v,
-                    None => Value::Null,
+                // The API creates one row per POST; an array payload is
+                // inserted row by row in order. A failure midway returns the
+                // error and leaves earlier rows in place (no rollback).
+                let values: Vec<Value> = match self.payload.clone() {
+                    Some(Value::Array(a)) => a,
+                    Some(v) => vec![v],
+                    None => vec![Value::Null],
                 };
-                let created: Row = self.http.post_json(&self.rows_path(""), &values).await?;
-                Ok(vec![created])
+                let mut created = Vec::with_capacity(values.len());
+                for value in &values {
+                    let row: Row = self.http.post_json(&self.rows_path(""), value).await?;
+                    created.push(row);
+                }
+                Ok(created)
             }
             Mode::Update => {
                 let body = self.payload.clone().unwrap_or(Value::Null);
@@ -299,12 +298,21 @@ impl QueryBuilder {
                 }
                 Ok(vec![])
             }
-            Mode::Select => {
-                let url = format!("{}{}", self.rows_path(""), self.query_string());
-                let list: ListResult = self.http.get(&url).await?;
-                Ok(list.items)
-            }
+            Mode::Select => Ok(self.execute_list().await?.items),
         }
+    }
+
+    /// Run a select and return the full list envelope, including the
+    /// server-side total of rows matching the filters.
+    pub async fn execute_list(self) -> Result<ListResult, PantryError> {
+        let url = format!("{}{}", self.rows_path(""), self.query_string());
+        self.http.get(&url).await
+    }
+
+    /// Server-side total of rows matching the current filters (the list
+    /// envelope's `total`; limit/offset do not affect it).
+    pub async fn count(self) -> Result<i64, PantryError> {
+        Ok(self.execute_list().await?.total)
     }
 
     /// Alias for `execute()`.
