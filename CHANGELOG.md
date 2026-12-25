@@ -18,6 +18,12 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 - `count()` is now a terminal async call returning the server-side
   filtered total (the list envelope's `total`), and `execute_list()`
   returns the full `ListResult` envelope.
+- Typed database schema & permissions on the client: `list_collections`,
+  `get_collection`, `create_collection`, `delete_collection`, `add_field`,
+  `list_permissions`, `set_permissions`, `delete_permissions` (service
+  key required by the API), plus `put_json`/`delete_json` HTTP helpers.
+- Query builder `or()`: combines the flat filter group with OR instead
+  of AND.
 
 ### Removed
 

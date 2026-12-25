@@ -104,6 +104,26 @@ Batasan:
 
 Policy server tetap berlaku: tanpa grant tetap 401/403, row filter di server.
 
+## Schema & permissions (service client)
+
+Method bertipe untuk schema dan grant collection (server menolak anon key):
+
+```rust
+service.create_collection("notes", &[Field {
+    name: "body".into(), r#type: "string".into(), required: true, ..Default::default()
+}]).await?;
+service.add_field("notes", &Field { name: "pinned".into(), r#type: "boolean".into(), ..Default::default() }).await?;
+let collections = service.list_collections().await?;
+service.set_permissions("notes", &PermissionInput {
+    subject_type: "anon".into(), actions: vec!["read".into()], ..Default::default()
+}).await?; // using/check opsional
+service.delete_permissions("notes", "anon", "").await?; // subject_id tersimpan "*"
+service.delete_collection("notes").await?;
+```
+
+Filter builder menggabungkan semua kondisi dengan AND, atau OR setelah
+`.or()`. API hanya punya satu grup datar (tanpa AND/OR campuran).
+
 ## SQL read-only untuk service client
 
 ```rust

@@ -123,6 +123,82 @@ pub struct BucketView {
     pub offset: i64,
 }
 
+/// One collection field, as returned by the API and as accepted by
+/// `create_collection` / `add_field`.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Field {
+    #[serde(default)]
+    pub name: String,
+    /// string|text|integer|float|boolean|datetime|json
+    #[serde(default)]
+    pub r#type: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub required: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unique: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<String>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub position: i64,
+}
+
+fn is_zero(n: &i64) -> bool {
+    *n == 0
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+/// A collection definition with its fields.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Collection {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub fields: Vec<Field>,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+/// One subject grant on a collection.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Permission {
+    #[serde(default)]
+    pub collection: String,
+    /// user|team|any|anon|authenticated
+    #[serde(default)]
+    pub subject_type: String,
+    #[serde(default)]
+    pub subject_id: String,
+    /// create|read|update|delete
+    #[serde(default)]
+    pub actions: Vec<String>,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub using: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<Value>,
+}
+
+/// Body of `set_permissions`. `using`/`check` are row-filter groups;
+/// `None` means unrestricted.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct PermissionInput {
+    pub subject_type: String,
+    pub subject_id: String,
+    pub actions: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub using: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub check: Option<Value>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct SignedUrlResult {
     pub signed_url: String,

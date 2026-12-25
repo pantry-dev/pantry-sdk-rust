@@ -44,6 +44,7 @@ pub struct QueryBuilder {
     http: HttpClient,
     table: String,
     conditions: Vec<Condition>,
+    group_op: &'static str,
     sorts: Vec<(String, bool)>, // (field, desc)
     range_from: Option<i64>,
     range_count: Option<i64>,
@@ -58,6 +59,7 @@ impl QueryBuilder {
             http,
             table: table.into(),
             conditions: Vec::new(),
+            group_op: "and",
             sorts: Vec::new(),
             range_from: None,
             range_count: None,
@@ -124,6 +126,13 @@ impl QueryBuilder {
     }
     pub fn is_not(self, field: &str, value: impl Into<Value>) -> Self {
         self.add(field, "isnot", Some(value.into()), None)
+    }
+
+    /// Combine every condition with OR instead of AND (one flat filter
+    /// group; the API has no mixed AND/OR nesting).
+    pub fn or(mut self) -> Self {
+        self.group_op = "or";
+        self
     }
 
     pub fn order(mut self, field: &str, ascending: bool) -> Self {
@@ -194,7 +203,7 @@ impl QueryBuilder {
                     }
                 })
                 .collect();
-            let filter = json!({"op": "and", "conditions": conds}).to_string();
+            let filter = json!({"op": self.group_op, "conditions": conds}).to_string();
             parts.push(("filter".to_string(), filter));
         }
         if !self.sorts.is_empty() {

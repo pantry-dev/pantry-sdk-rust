@@ -272,6 +272,24 @@ impl HttpClient {
         let _: serde_json::Value = self.request("DELETE", url, None, None).await?;
         Ok(())
     }
+
+    pub async fn put_json<T: DeserializeOwned>(
+        &self,
+        url: &str,
+        body: &serde_json::Value,
+    ) -> Result<T, PantryError> {
+        let bytes = serde_json::to_vec(body).map_err(|e| PantryError::new(e.to_string(), 0))?;
+        self.request("PUT", url, Some(bytes), Some("application/json")).await
+    }
+
+    /// DELETE with a JSON body (e.g. permission removal carries the subject).
+    pub async fn delete_json(&self, url: &str, body: &serde_json::Value) -> Result<(), PantryError> {
+        let bytes = serde_json::to_vec(body).map_err(|e| PantryError::new(e.to_string(), 0))?;
+        let _: serde_json::Value = self
+            .request("DELETE", url, Some(bytes), Some("application/json"))
+            .await?;
+        Ok(())
+    }
 }
 
 fn decode_envelope<T: DeserializeOwned>(status: u16, payload: &[u8]) -> Result<T, PantryError> {

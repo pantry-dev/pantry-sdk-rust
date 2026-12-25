@@ -116,6 +116,116 @@ async fn count_returns_envelope_total() {
 }
 
 #[tokio::test]
+async fn or_flips_filter_group() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/projects/prj_1/database/collections/tasks/rows"))
+        .respond_with(envelope(json!({
+            "items": [], "total": 0, "limit": 25, "offset": 0
+        })))
+        .mount(&server)
+        .await;
+
+    let url = format!("{}/v1/projects/prj_1", server.uri());
+    let client = PantryClient::new(&url, Some("key_anon"));
+    client
+        .from("tasks")
+        .eq("done", json!(false))
+        .eq("title", json!("x"))
+        .or()
+        .execute()
+        .await
+        .unwrap();
+
+    let requests = server.received_requests().await.unwrap();
+    assert_eq!(requests.len(), 1);
+    let query = requests[0].url.query().unwrap_or_default();
+    let decoded = urlencoding_decode(query);
+    assert!(decoded.contains("\"op\":\"or\""), "filter was: {decoded}");
+}
+
+fn urlencoding_decode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v as char);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i] as char);
+        i += 1;
+    }
+    out
+}
+
+#[tokio::test]
+async fn collection_and_permission_methods() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/projects/prj_1/database/collections"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+            "request_id": "r1", "status": "success",
+            "data": {"id": "col_1", "name": "tasks", "fields": [{"name": "title", "type": "string", "required": true}]}
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/projects/prj_1/database/collections/tasks/permissions"))
+        .respond_with(envelope(json!({
+            "collection": "tasks", "subject_type": "anon", "subject_id": "*", "actions": ["read"]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/v1/projects/prj_1/database/collections/tasks/permissions"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let url = format!("{}/v1/projects/prj_1", server.uri());
+    let client = PantryClient::service(&url, "key_service");
+
+    let created = client
+        .create_collection(
+            "tasks",
+            &[pantry_sdk::Field {
+                name: "title".to_string(),
+                r#type: "string".to_string(),
+                required: true,
+                ..Default::default()
+            }],
+        )
+        .await
+        .unwrap();
+    assert_eq!(created.name, "tasks");
+    assert_eq!(created.fields.len(), 1);
+
+    let perm = client
+        .set_permissions(
+            "tasks",
+            &pantry_sdk::PermissionInput {
+                subject_type: "anon".to_string(),
+                subject_id: String::new(),
+                actions: vec!["read".to_string()],
+                using: None,
+                check: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(perm.subject_id, "*");
+
+    client.delete_permissions("tasks", "anon", "").await.unwrap();
+}
+
+#[tokio::test]
 async fn error_envelope_maps_to_pantry_error() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))

@@ -29,6 +29,6 @@ pub use query::QueryBuilder;
 pub use realtime::{PostgresChange, RealtimeChannel};
 pub use storage::{BucketClient, CreateBucketOpts, StorageClient, UpdateBucketOpts};
 pub use types::{
-    Bucket, BucketView, ListResult, PantrySession, PantryUser, Row, SignedUrlResult,
-    StorageObject, TokenPayload,
+    Bucket, BucketView, Collection, Field, ListResult, PantrySession, PantryUser, Permission,
+    PermissionInput, Row, SignedUrlResult, StorageObject, TokenPayload,
 };
