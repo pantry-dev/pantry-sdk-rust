@@ -105,6 +105,15 @@ impl RealtimeChannel {
         if let Some(c) = &self.client_id {
             params.push(format!("client={}", percent_encode(c)));
         }
+        // Headers (base_headers below) are the primary credential transport;
+        // the query fallback keeps behaviour identical to the JS SDK. The
+        // server only honours a client key from the query string.
+        if let Some(k) = self.http.api_key_value() {
+            params.push(format!("key={}", percent_encode(&k)));
+        }
+        if let Some(t) = self.http.access_token_value() {
+            params.push(format!("access_token={}", percent_encode(&t)));
+        }
         let url = format!(
             "{}?{}",
             self.http.project_url("realtime", "/subscribe"),

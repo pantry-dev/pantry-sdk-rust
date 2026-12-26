@@ -186,6 +186,16 @@ impl HttpClient {
         self.access_token.as_ref().and_then(|f| f())
     }
 
+    /// The configured API key, for transports such as SSE query fallback.
+    pub(crate) fn api_key_value(&self) -> Option<String> {
+        self.api_key.clone()
+    }
+
+    /// The current access token, for transports such as SSE query fallback.
+    pub(crate) fn access_token_value(&self) -> Option<String> {
+        self.token()
+    }
+
     pub(crate) fn emit(&self, payload: &crate::types::TokenPayload) {
         if let Some(cb) = &self.on_token {
             cb(
